@@ -2,11 +2,25 @@
 // which checks the game rules on the server.
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 
-const check = ({ data, error }) => { if (error) throw new Error(error.message); return data; };
+import { SetupError } from './store.js';
+
+let projectUrl = '';
+// Turns low-level failures into messages that say what to fix.
+function explain(message) {
+  const m = String(message || '');
+  if (/Failed to fetch|Load failed|NetworkError|fetch failed|Invalid URL|requested path is invalid/i.test(m)) {
+    return new SetupError(`Couldn't reach your Supabase project at ${projectUrl}. Check SUPABASE_URL in js/config.js (it should look like https://abcd1234.supabase.co), and that the project isn't paused in the Supabase dashboard.`);
+  }
+  if (/Invalid API key|No API key|apikey/i.test(m)) return new SetupError('Supabase rejected the key. Check that SUPABASE_ANON_KEY in js/config.js is the anon public (or publishable) key for this same project.');
+  if (/does not exist|Could not find the (table|function)|schema cache/i.test(m)) return new SetupError('The game tables are missing in Supabase. In the SQL Editor, run supabase/schema.sql and then supabase/seed.sql.');
+  return new Error(m);
+}
+const check = ({ data, error }) => { if (error) throw explain(error.message); return data; };
 
 export class SupabaseStore {
   mode = 'live';
   constructor(url, key) {
+    projectUrl = url;
     this.sb = createClient(url, key);
   }
 
@@ -21,16 +35,26 @@ export class SupabaseStore {
   async signUp({ email, password, username }) {
     username = username.toLowerCase();
     if (!/^[a-z0-9_]{3,20}$/.test(username)) throw new Error('Usernames are 3 to 20 letters, numbers or underscores.');
-    if (!check(await this.sb.rpc('username_available', { name: username }))) throw new Error('That username is taken.');
-    const data = check(await this.sb.auth.signUp({
+    if (!(await this.rpc('username_available', { name: username }))) throw new Error('That username is taken.');
+    const data = await this.authCall(() => this.sb.auth.signUp({
       email, password,
       options: { data: { username }, emailRedirectTo: location.origin + location.pathname },
     }));
     return { user: data.user, needsConfirm: !data.session };
   }
   async signIn({ email, password }) {
-    check(await this.sb.auth.signInWithPassword({ email, password }));
+    await this.authCall(() => this.sb.auth.signInWithPassword({ email, password }));
     return this.currentUser();
+  }
+  async authCall(fn) {
+    let r;
+    try { r = await fn(); } catch (e) { throw explain(e.message); }
+    if (r.error) {
+      if (/Email not confirmed/i.test(r.error.message)) throw new Error('Confirm your email first: open the link Supabase sent you, then sign in.');
+      if (/Invalid login credentials/i.test(r.error.message)) throw new Error('Wrong email or password.');
+      throw explain(r.error.message);
+    }
+    return r.data;
   }
   async signOut() { await this.sb.auth.signOut(); }
   onAuthChange(fn) { this.sb.auth.onAuthStateChange((event) => { if (event === 'SIGNED_IN' || event === 'SIGNED_OUT') fn(event); }); }
@@ -45,10 +69,14 @@ export class SupabaseStore {
     }
   }
   async loadSeason() {
-    const [episodes, sketches] = await Promise.all([
+    let episodes, sketches;
+    try {
+      [episodes, sketches] = await Promise.all([
       this.all('episodes', 'episode_id,episode_number,air_date,starts_at,host'),
-      this.all('sketches', 'episode_id,cast_name,sketch_name,sketch_number,sketch_type', q => q.order('id')),
-    ]);
+        this.all('sketches', 'episode_id,cast_name,sketch_name,sketch_number,sketch_type', q => q.order('id')),
+      ]);
+    } catch (e) { throw e instanceof SetupError ? e : explain(e.message); }
+    if (!episodes.length) throw new SetupError('Supabase has no shows yet. In the SQL Editor, run supabase/seed.sql.');
     return { episodes, sketches };
   }
   async profilesFor(ids) {
@@ -79,7 +107,7 @@ export class SupabaseStore {
   }
 
   /* ----- game actions ----- */
-  async rpc(fn, args) { return check(await this.sb.rpc(fn, args)); }
+  async rpc(fn, args) { try { return check(await this.sb.rpc(fn, args)); } catch (e) { throw e instanceof SetupError ? e : explain(e.message); } }
   createMatchup({ opponent, kind, firstEpisode, weeks }) {
     return this.rpc('create_matchup', { opponent_username: opponent, kind, first_episode: firstEpisode, weeks: weeks || 0 });
   }

@@ -485,6 +485,8 @@ addEventListener('focus', () => { if (S.user && S.mid && route().view === 'match
     store.onAuthChange(async () => { S.user = await store.currentUser(); if (S.user) await refreshList(); onRoute(); });
     await onRoute();
   } catch (e) {
-    $('app').innerHTML = `<section class="panel"><h2>The site couldn't load</h2><p class="err">${esc(e.message)}</p><p class="mut">If you just set up Supabase, check the keys in js/config.js and that schema.sql and seed.sql ran.</p></section>`;
+    console.error(e);
+    $('app').innerHTML = `<div class="auth"><h1>Setup needs a fix</h1><section class="panel"><p class="err" role="alert">${esc(e.message)}</p>
+      <p class="mut">After you fix it, upload the changed file to GitHub and reload this page in a minute or two. To try the game meanwhile, open <a href="?demo">demo mode</a>.</p></section></div>`;
   }
 })();
