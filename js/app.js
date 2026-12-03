@@ -1,11 +1,11 @@
 // Cue Card Fantasy: the whole site UI. Hash routes:
 //   #home            your matchups and the form to start one
 //   #m/<id>/<tab>    one matchup: draft, lineup, scores, cast (Cast Change, long-term only)
-import { openStore } from './store.js';
+import { openStore } from './store.js?v=3';
 import {
   SLOTS, SLOT_KEYS, slotLabel, TOTAL_PICKS, draftOpen, ROSTER_SIZE, pickerFor, buildSeason, isLocked, openEpisodes,
   matchupEpisodes, effectiveLineup, validateLineup, scoreLineup, scoreStarter, expectedPoints, summarize,
-} from './game.js';
+} from './game.js?v=3';
 
 let store, season;
 const S = {

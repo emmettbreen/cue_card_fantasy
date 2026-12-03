@@ -1,7 +1,7 @@
 // Demo backend: the same game actions as supabase/schema.sql, saved in this browser's localStorage.
 // Includes a practice opponent, "demo_rival", who accepts invites, drafts and answers trades on its own.
-import { buildSeason, draftOpen, isLocked, matchupEpisodes, pickerFor, TOTAL_PICKS, SLOT_KEYS, effectiveLineup, validateLineup } from './game.js';
-import { generateEpisode, EPISODES } from './synth.js';
+import { buildSeason, draftOpen, isLocked, matchupEpisodes, pickerFor, TOTAL_PICKS, SLOT_KEYS, effectiveLineup, validateLineup } from './game.js?v=3';
+import { generateEpisode, EPISODES } from './synth.js?v=3';
 
 const KEY = 'cuecard-demo-v1';
 const BOT = 'demo_rival';

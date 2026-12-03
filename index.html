@@ -15,9 +15,16 @@
   <a class="logo" href="#home"><span class="card">CUE</span><span><b>Cue Card Fantasy</b><small>Head-to-head sketch comedy fantasy</small></span></a>
   <div class="who" id="who"></div>
 </div></header>
-<main id="app"><p class="loading">Loading…</p></main>
+<main id="app"><p class="loading" id="boot">Loading…</p></main>
 <footer>Cue Card is an unofficial fan game and is not affiliated with, endorsed by or connected to NBC or any TV show. Every cast member, host, sketch and score in this version is invented sample data.</footer>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
-<script type="module" src="js/app.js"></script>
+<script type="module" src="js/app.js?v=3"></script>
+<script>
+  // If the site's code fails to load (often a half-finished upload or an old cached file), say so instead of loading forever.
+  setTimeout(function () {
+    if (!document.getElementById('boot')) return;
+    document.getElementById('app').innerHTML = '<div class="auth"><h1>The site didn\'t load</h1><section class="panel"><p>This usually means your browser kept an older copy of some files after an update. Reload while holding Shift (on a Mac: Cmd+Shift+R). If that doesn\'t help, wait a couple of minutes for GitHub Pages to finish updating and try again.</p><button class="btn" onclick="location.reload()">Reload</button></section></div>';
+  }, 12000);
+</script>
 </body>
 </html>
