@@ -18,13 +18,20 @@
 <main id="app"><p class="loading" id="boot">Loading…</p></main>
 <footer>Cue Card is an unofficial fan game and is not affiliated with, endorsed by or connected to NBC or any TV show. Every cast member, host, sketch and score in this version is invented sample data.</footer>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
-<script type="module" src="js/app.js?v=3"></script>
+<script type="module" src="js/app.js?v=4"></script>
 <script>
+  // Report a code error that happens before the site starts (the site handles its own errors after that).
+  addEventListener('error', function (e) {
+    var boot = document.getElementById('boot');
+    if (boot) boot.textContent = 'The site hit an error while loading: ' + (e.message || e) + (e.filename ? ' (' + e.filename.split('/').pop() + ':' + e.lineno + ')' : '');
+  });
   // If the site's code fails to load (often a half-finished upload or an old cached file), say so instead of loading forever.
   setTimeout(function () {
-    if (!document.getElementById('boot')) return;
-    document.getElementById('app').innerHTML = '<div class="auth"><h1>The site didn\'t load</h1><section class="panel"><p>This usually means your browser kept an older copy of some files after an update. Reload while holding Shift (on a Mac: Cmd+Shift+R). If that doesn\'t help, wait a couple of minutes for GitHub Pages to finish updating and try again.</p><button class="btn" onclick="location.reload()">Reload</button></section></div>';
-  }, 12000);
+    var boot = document.getElementById('boot');
+    if (!boot || window.__stage === 'done' || /error/.test(boot.textContent)) return;
+    var where = window.__stage ? 'It got stuck at: <b>' + window.__stage + '</b>' : 'The site\'s code never started.';
+    document.getElementById('app').innerHTML = '<div class="auth"><h1>The site is stuck</h1><section class="panel"><p>' + where + '</p><p class="mut">Please send this message to whoever maintains the site. You can also try reloading.</p><button class="btn" onclick="location.reload()">Reload</button></section></div>';
+  }, 15000);
 </script>
 </body>
 </html>

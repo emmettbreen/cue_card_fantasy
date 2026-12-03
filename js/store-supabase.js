@@ -2,7 +2,7 @@
 // which checks the game rules on the server.
 import { createClient } from 'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/+esm';
 
-import { SetupError } from './store.js?v=3';
+import { SetupError } from './store.js?v=4';
 
 let projectUrl = '';
 // Turns low-level failures into messages that say what to fix.

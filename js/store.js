@@ -52,12 +52,12 @@ export async function openStore() {
     const url = normalizeUrl(SUPABASE_URL);
     const key = checkKey(SUPABASE_ANON_KEY, url);
     let mod;
-    try { mod = await import('./store-supabase.js?v=3'); } catch (e) {
+    try { mod = await import('./store-supabase.js?v=4'); } catch (e) {
       throw new SetupError(`Couldn't load the Supabase library from cdn.jsdelivr.net (${e.message}). Check your internet connection or any ad blocker, then reload.`);
     }
     const { SupabaseStore } = mod;
     return new SupabaseStore(url, key);
   }
-  const { LocalStore } = await import('./store-local.js?v=3');
+  const { LocalStore } = await import('./store-local.js?v=4');
   return new LocalStore();
 }

@@ -1,11 +1,11 @@
 // Cue Card Fantasy: the whole site UI. Hash routes:
 //   #home            your matchups and the form to start one
 //   #m/<id>/<tab>    one matchup: draft, lineup, scores, cast (Cast Change, long-term only)
-import { openStore } from './store.js?v=3';
+import { openStore } from './store.js?v=4';
 import {
   SLOTS, SLOT_KEYS, slotLabel, TOTAL_PICKS, draftOpen, ROSTER_SIZE, pickerFor, buildSeason, isLocked, openEpisodes,
   matchupEpisodes, effectiveLineup, validateLineup, scoreLineup, scoreStarter, expectedPoints, summarize,
-} from './game.js?v=3';
+} from './game.js?v=4';
 
 let store, season;
 const S = {
@@ -45,6 +45,8 @@ const pos = (k, big) => {
 };
 
 /* ---------- data ---------- */
+// Records what the site is waiting on, so a stuck page can say where it got stuck.
+function stage(msg) { window.__stage = msg; const b = $('boot'); if (b) b.textContent = msg; }
 async function refreshSeason() { const d = await store.loadSeason(); season = buildSeason(d.episodes, d.sketches); }
 async function refreshList() { S.list = await store.listMatchups(); }
 async function refreshMatchup(id) { S.md = await store.loadMatchup(id); S.mid = id; }
@@ -404,17 +406,31 @@ function route() {
   return m ? { view: 'matchup', id: m[1], tab: m[2] || '' } : { view: 'home' };
 }
 let pollTimer = null;
+// Shows an unexpected error on the page (with enough detail to report it) instead of leaving it blank or stuck.
+function showCrash(e) {
+  console.error(e);
+  const msg = (e && (e.stack || e.message)) || String(e);
+  const app = $('app');
+  if (!app) return;
+  app.innerHTML = `<div class="auth" style="max-width:720px"><h1>Something went wrong</h1><section class="panel"><p>The site hit an error. Please copy the text below and send it to whoever maintains the site.</p>
+    <pre style="white-space:pre-wrap;font-size:12px;background:var(--sf2);padding:10px;border-radius:8px;max-height:260px;overflow:auto">${esc(String(msg).split('\n').slice(0, 8).join('\n'))}\nPage: ${esc(location.hash || '(home)')}</pre>
+    <div class="row"><button class="btn" onclick="location.hash='';location.reload()">Go to my matchups</button></div></section></div>`;
+}
+addEventListener('unhandledrejection', ev => showCrash(ev.reason));
 function render() {
+  try { renderPage(); } catch (e) { showCrash(e); }
+}
+function renderPage() {
   const app = $('app');
   $('who').innerHTML = S.user ? `<span>${av(S.user.username)}</span><span class="hide-s">${esc(S.user.username)}</span><button class="btn ghost" data-act="signout">Sign out</button>` : '';
   clearInterval(pollTimer);
   if (!S.user) { app.innerHTML = authView(); return; }
   const r = route();
   if (r.view === 'home') {
-    app.innerHTML = S.list ? home() : `<div class="auth"><h1>${S.loadErr ? 'Setup needs a fix' : 'Loading…'}</h1>${S.loadErr ? `<section class="panel"><p class="err" role="alert">${esc(S.loadErr)}</p><p class="mut">After you fix it, reload this page.</p></section>` : ''}</div>`;
+    app.innerHTML = S.list ? home() : `<div class="auth"><h1>${S.loadErr ? 'Setup needs a fix' : 'Loading…'}</h1>${S.loadErr ? '' : `<p class="mut" id="boot">${esc(window.__stage || '')}</p>`}${S.loadErr ? `<section class="panel"><p class="err" role="alert">${esc(S.loadErr)}</p><p class="mut">After you fix it, reload this page.</p></section>` : ''}</div>`;
     return;
   }
-  if (!S.md || S.mid !== r.id) { app.innerHTML = '<p class="loading">Loading…</p>'; return; }
+  if (!S.md || S.mid !== r.id) { app.innerHTML = '<p class="loading" id="boot">Loading the matchup…</p>'; return; }
   const { html, tab } = matchupView(r.tab);
   app.innerHTML = html;
   raceRO && raceRO.disconnect();
@@ -437,7 +453,7 @@ async function onRoute() {
   const r = route();
   if (!S.user) return render();
   if (r.view === 'matchup' && S.mid !== r.id) { S.md = null; S.lu = null; S.luEp = null; S.scoreEp = null; render(); try { await refreshMatchup(r.id); } catch (e) { toast(e.message); location.hash = '#home'; return; } }
-  if (r.view === 'home') await refreshList().then(() => { S.loadErr = ''; }).catch(e => { S.loadErr = e.message; });
+  if (r.view === 'home') { stage('Loading your matchups…'); await refreshList().then(() => { S.loadErr = ''; }).catch(e => { S.loadErr = e.message; }); }
   render(); scrollTo(0, 0);
 }
 
@@ -509,11 +525,16 @@ addEventListener('focus', () => { if (S.user && S.mid && route().view === 'match
 /* ---------- start ---------- */
 (async function start() {
   try {
+    stage('Connecting…');
     store = await openStore();
+    stage('Loading the season data…');
     await refreshSeason();
+    stage('Checking your sign-in…');
     S.user = await store.currentUser();
+    stage('Loading your matchups…');
     store.onAuthChange(async () => { S.user = await store.currentUser(); if (S.user) await refreshList(); onRoute(); });
     await onRoute();
+    window.__stage = 'done';
   } catch (e) {
     console.error(e);
     $('app').innerHTML = `<div class="auth"><h1>Setup needs a fix</h1><section class="panel"><p class="err" role="alert">${esc(e.message)}</p>

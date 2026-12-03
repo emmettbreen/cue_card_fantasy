@@ -1,7 +1,7 @@
 // Synthetic season data. Every cast member, host and sketch here is invented.
 // generateEpisode(n) is deterministic, so the demo's "simulate a show" and the
 // dataset generator script always produce the same rows for the same show.
-import { mulberry32 } from './game.js?v=3';
+import { mulberry32 } from './game.js?v=4';
 
 export const SEASON_ID = 'S52';
 
