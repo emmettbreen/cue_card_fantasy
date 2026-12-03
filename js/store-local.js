@@ -1,6 +1,6 @@
 // Demo backend: the same game actions as supabase/schema.sql, saved in this browser's localStorage.
 // Includes a practice opponent, "demo_rival", who accepts invites, drafts and answers trades on its own.
-import { buildSeason, isLocked, matchupEpisodes, pickerFor, TOTAL_PICKS, SLOT_KEYS, effectiveLineup, validateLineup } from './game.js';
+import { buildSeason, draftOpen, isLocked, matchupEpisodes, pickerFor, TOTAL_PICKS, SLOT_KEYS, effectiveLineup, validateLineup } from './game.js';
 import { generateEpisode, EPISODES } from './synth.js';
 
 const KEY = 'cuecard-demo-v1';
@@ -90,12 +90,14 @@ export class LocalStore {
   profiles() { return Object.fromEntries(this.db.users.map(u => [u.id, u.username])); }
   async listMatchups() {
     const me = this.need().id;
+    await this.seasonNow(); this.botAct(); this.save(); // a scheduled draft may have opened
     const matchups = this.db.matchups.filter(m => m.created_by === me || m.opponent === me).sort((a, b) => b.created_at.localeCompare(a.created_at));
     const ids = new Set(matchups.map(m => m.id));
     return { matchups, lineups: this.db.lineups.filter(l => ids.has(l.matchup_id)), picks: this.db.picks.filter(p => ids.has(p.matchup_id)), profiles: this.profiles() };
   }
   async loadMatchup(id) {
     const me = this.need().id;
+    await this.seasonNow(); this.botAct(); this.save();
     const m = this.db.matchups.find(x => x.id === id);
     if (!m || (m.created_by !== me && m.opponent !== me)) fail('Matchup not found');
     const of = t => this.db[t].filter(x => x.matchup_id === id);
@@ -159,7 +161,19 @@ export class LocalStore {
     if (m.status !== 'invited') fail('This invite has already been answered');
     if (accept && this.locked(m.first_episode)) fail('This invite expired when its first show started');
     m.status = accept ? 'drafting' : 'declined';
-    m.first_pick = accept ? (Math.random() < 0.5 ? m.created_by : m.opponent) : null;
+  }
+  // The inviter opens the draft now (startsAt null) or at a set time; a coin flip picks who goes first.
+  scheduleDraft(id, startsAt) {
+    return this.act(() => {
+      const m = this.getM(id);
+      if (!m || m.created_by !== this.need().id) fail('Only the player who sent the invite can start the draft');
+      if (m.status !== 'drafting') fail('The draft can be started once the invite is accepted');
+      if (draftOpen(m)) fail('The draft has already started');
+      const at = new Date(Math.max(Date.now(), startsAt ? new Date(startsAt).getTime() : 0));
+      if (at >= new Date(this.season.byId[m.first_episode].starts_at)) fail('The draft has to start before the first show begins');
+      m.draft_starts_at = at.toISOString();
+      m.first_pick ||= Math.random() < 0.5 ? m.created_by : m.opponent;
+    });
   }
   cancelInvite(id) {
     return this.act(() => {
@@ -172,6 +186,7 @@ export class LocalStore {
   pickAs(u, id, cast) {
     const m = this.getM(id); this.member(m, u);
     if (m.status !== 'drafting') fail('The draft is not open');
+    if (!draftOpen(m)) fail('The draft has not started yet');
     if (this.locked(m.first_episode)) fail('The draft closed when the first show started');
     const picks = this.db.picks.filter(p => p.matchup_id === id), n = picks.length;
     const second = m.first_pick === m.created_by ? m.opponent : m.created_by;
@@ -258,7 +273,7 @@ export class LocalStore {
     const value = c => this.season.stats[c]?.total || 0;
     for (const m of this.db.matchups) {
       if (m.opponent === bot.id && m.status === 'invited' && !this.locked(m.first_episode)) this.respondInviteAs(bot.id, m.id, true);
-      if (m.status === 'drafting' && (m.created_by === bot.id || m.opponent === bot.id)) {
+      if (m.status === 'drafting' && draftOpen(m) && (m.created_by === bot.id || m.opponent === bot.id)) {
         const second = m.first_pick === m.created_by ? m.opponent : m.created_by;
         for (;;) {
           const n = this.db.picks.filter(p => p.matchup_id === m.id).length;

@@ -113,6 +113,7 @@ export class SupabaseStore {
     return this.rpc('create_matchup', { opponent_username: opponent, kind, first_episode: firstEpisode, weeks: weeks || 0 });
   }
   respondInvite(id, accept) { return this.rpc('respond_invite', { mid: id, accept }); }
+  scheduleDraft(id, startsAt) { return this.rpc('schedule_draft', { mid: id, starts_at: startsAt }); }
   cancelInvite(id) { return this.rpc('cancel_invite', { mid: id }); }
   makePick(id, cast) { return this.rpc('make_pick', { mid: id, cast_member: cast }); }
   saveLineup(id, eid, lu) {

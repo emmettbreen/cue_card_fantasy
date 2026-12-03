@@ -3,7 +3,7 @@
 //   #m/<id>/<tab>    one matchup: draft, lineup, scores, cast (Cast Change, long-term only)
 import { openStore } from './store.js';
 import {
-  SLOTS, SLOT_KEYS, slotLabel, TOTAL_PICKS, ROSTER_SIZE, pickerFor, buildSeason, isLocked, openEpisodes,
+  SLOTS, SLOT_KEYS, slotLabel, TOTAL_PICKS, draftOpen, ROSTER_SIZE, pickerFor, buildSeason, isLocked, openEpisodes,
   matchupEpisodes, effectiveLineup, validateLineup, scoreLineup, scoreStarter, expectedPoints, summarize,
 } from './game.js';
 
@@ -22,6 +22,7 @@ const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const f1 = x => (Math.round(x * 10) / 10).toFixed(1);
 const day = iso => new Date(iso + 'T12:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+const localTime = iso => new Date(iso).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short' });
 const lockTime = ep => new Date(ep.starts_at).toLocaleString('en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) + ' ET';
 const COLORS = ['#c8102e', '#1d4ed8', '#0f7a3d', '#b45309', '#7c3aed', '#0e7490', '#be185d', '#4d7c0f'];
 const colorOf = name => COLORS[[...String(name)].reduce((a, c) => a + c.charCodeAt(0), 0) % COLORS.length];
@@ -111,7 +112,11 @@ function cardFor(m) {
   else if (sm.expired) { status = '<span class="badge done">Expired</span>'; meta = m.status === 'invited' ? 'The first show started before the invite was accepted.' : 'The first show started before the draft finished.'; link = m.status !== 'invited'; }
   else if (incoming) { status = '<span class="badge live">Invite</span>'; meta = `${esc(opp)} challenged you. The draft opens once you accept.`; acts = `<div class="acts"><button class="btn" data-inv="${m.id}" data-yes="1">Accept</button><button class="btn ghost" data-inv="${m.id}">Decline</button></div>`; link = false; }
   else if (m.status === 'invited') { status = '<span class="badge done">Invite sent</span>'; meta = `The draft opens once ${esc(opp)} accepts.`; acts = `<div class="acts"><button class="btn ghost" data-cancel="${m.id}">Cancel invite</button></div>`; link = false; }
-  else if (m.status === 'drafting') {
+  else if (m.status === 'drafting' && !draftOpen(m)) {
+    const inviter = m.created_by === S.user.id;
+    status = `<span class="badge live">${m.draft_starts_at ? 'Draft scheduled' : inviter ? 'Start the draft' : 'Accepted'}</span>`;
+    meta = m.draft_starts_at ? `The draft opens ${localTime(m.draft_starts_at)}.` : inviter ? `${esc(opp)} accepted. Start the draft now or schedule it.` : `Waiting for ${esc(opp)} to start the draft.`;
+  } else if (m.status === 'drafting') {
     const n = S.list.picks.filter(p => p.matchup_id === m.id).length;
     const second = m.first_pick === m.created_by ? m.opponent : m.created_by;
     const mine = pickerFor(n, m.first_pick, second) === S.user.id;
@@ -167,12 +172,12 @@ function home() {
    ${S.mtype === 'long' ? `<label>Number of weeks<select id="m-weeks">${Array.from({ length: Math.max(0, maxWeeks - 1) }, (_, i) => i + 2).map(w => `<option value="${w}" ${w === Math.min(4, maxWeeks) ? 'selected' : ''}>${w}</option>`).join('')}<option value="0">Rest of season (${maxWeeks} shows)</option></select></label>` : ''}
    ${S.formErr ? `<p class="err" role="alert">${esc(S.formErr)}</p>` : ''}
    <button class="btn" type="submit">Send invite</button>
-   <p class="mut" style="font-size:13px;margin:0">The draft has to finish before the first show starts.</p></form>` : '<p>The season is over. New matchups open next season.</p>'}</section></div>
+   <p class="mut" style="font-size:13px;margin:0">Once they accept, you start the draft or schedule it. It has to finish before the first show starts.</p></form>` : '<p>The season is over. New matchups open next season.</p>'}</section></div>
   <details class="panel"><summary>How it works</summary><ul class="rules">
    <li>Every matchup is you against one friend. Start one at any point in the season.</li>
    <li>Short term: a draft, then one Saturday show. Whoever scores more wins.</li>
    <li>Long term: a draft, then you keep the same cast for the length you pick (2 weeks up to the rest of the season). Each week is its own head-to-head result.</li>
-   <li>The draft is cast only, a snake draft of 6 cast members each. A coin flip decides who picks first.</li>
+   <li>Once your friend accepts, you start the draft right away or schedule it for later. The draft is cast only, a snake draft of 6 cast members each. A coin flip decides who picks first.</li>
    <li>Each week, cast 4 of your 6 and give each one a multiplier: Cold Open, Commercial, Live Sketch or Weekend Update. Each multiplier is used once. The other 2 wait Behind the Curtain and score nothing.</li>
    <li>A starter earns 1 point for every sketch they appear in, and 2 points instead of 1 for each sketch of their assigned type. The monologue and goodnights are not sketches.</li>
    <li>Lineups lock when the live show starts at 11:29 PM ET. If you don't change your lineup, last week's carries over.</li>
@@ -207,8 +212,25 @@ function matchupView(tab) {
 }
 
 /* ---------- Draft ---------- */
+function draftStart(sm, opp) {
+  const m = S.md.matchup, inviter = m.created_by === S.user.id;
+  const deadline = new Date(sm.eps[0].starts_at);
+  const pad = n => String(n).padStart(2, '0');
+  const asInput = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const soon = new Date(Date.now() + 60 * 60 * 1000); soon.setMinutes(0, 0, 0);
+  const when = m.draft_starts_at ? `<p>The draft opens <b>${localTime(m.draft_starts_at)}</b>. A coin flip decided the order: <b>${m.first_pick === S.user.id ? 'you pick' : esc(opp) + ' picks'} first</b>.</p>` : '';
+  if (!inviter) return `<section class="panel"><h2>${m.draft_starts_at ? 'Draft scheduled' : 'Waiting for the draft to start'}</h2>${when || `<p>${esc(opp)} will start the draft or schedule a time for it. This page updates on its own.</p>`}<p class="mut">The draft has to finish before the first show starts, ${lockTime(sm.eps[0])}.</p></section>`;
+  return `<section class="panel" style="max-width:640px"><h2>${m.draft_starts_at ? 'Draft scheduled' : 'Start the draft'}</h2>${when || `<p>${esc(opp)} accepted. Start the draft now, or pick a time and you'll both draft then. A coin flip decides who picks first.</p>`}
+   <div class="form">
+    <button class="btn" data-act="draftnow">Start the draft now</button>
+    <label>${m.draft_starts_at ? 'Or move it to' : 'Or schedule it for'}<input type="datetime-local" id="draft-at" value="${asInput(m.draft_starts_at && new Date(m.draft_starts_at) < deadline ? new Date(m.draft_starts_at) : soon < deadline ? soon : new Date())}" max="${asInput(deadline)}"></label>
+    <button class="btn ghost" data-act="draftat">${m.draft_starts_at ? 'Reschedule' : 'Schedule the draft'}</button>
+    <p class="mut" style="font-size:13px;margin:0">Times are in your time zone. The draft has to finish before the first show starts, ${lockTime(sm.eps[0])}.</p>
+   </div></section>`;
+}
 function draft(sm, opp) {
   const { matchup: m, picks } = S.md;
+  if (m.status === 'drafting' && !draftOpen(m)) return draftStart(sm, opp);
   const second = m.first_pick === m.created_by ? m.opponent : m.created_by;
   const n = picks.length, done = n >= TOTAL_PICKS;
   const up = done ? null : pickerFor(n, m.first_pick, second);
@@ -218,15 +240,14 @@ function draft(sm, opp) {
   const cells = [];
   for (let r = 0; r < ROSTER_SIZE; r++) {
     cells.push(`<div class="rd">R${r + 1}</div>`);
-    for (const who of [S.user.id, otherId(m)]) {
+    for (const who of [m.first_pick, second]) {
       const k = [2 * r, 2 * r + 1].find(i => pickerFor(i, m.first_pick, second) === who);
       const p = picks[k];
       cells.push(p ? `<div class="pk ${who === S.user.id ? 'me' : 'them'}"><b>${esc(p.cast_name)}</b><em>#${k + 1}</em></div>` : k === n ? `<div class="pk now">On the clock</div>` : `<div class="pk"><em>#${k + 1}</em></div>`);
     }
   }
-  const firstName = m.first_pick === S.user.id ? 'You' : esc(opp);
-  return `<p class="sub">Cast only, snake draft, 6 each · ${firstName} won the coin flip and picked first · ${done ? 'Draft complete' : `Pick ${n + 1} of ${TOTAL_PICKS} · Round ${Math.floor(n / 2) + 1}`}${sm.expired ? ' · <b class="bad">The first show started before the draft finished, so this matchup is void.</b>' : ''}</p>
-  <div class="grid"><section class="panel"><h2>Board</h2><div class="board" style="grid-template-columns:52px repeat(2,minmax(0,1fr))"><div></div><div class="hd">You</div><div class="hd">${esc(opp)}</div>${cells.join('')}</div></section>
+  return `<p class="sub">Cast only, snake draft, 6 each · Order set by coin flip · ${done ? 'Draft complete' : `Pick ${n + 1} of ${TOTAL_PICKS} · Round ${Math.floor(n / 2) + 1}`}${sm.expired ? ' · <b class="bad">The first show started before the draft finished, so this matchup is void.</b>' : ''}</p>
+  <div class="grid"><section class="panel"><h2>Board</h2><div class="board" style="grid-template-columns:52px repeat(2,minmax(0,1fr))"><div></div>${[m.first_pick, second].map((u, i) => `<div class="hd">${u === S.user.id ? 'You' : esc(opp)}<br><span class="mut" style="font-weight:500">${i ? 'Second pick' : 'First pick'}</span></div>`).join('')}${cells.join('')}</div></section>
   <section class="panel"><div class="row" style="justify-content:space-between"><h2 style="margin:0">${done ? 'All picks in' : mine ? 'You’re up' : esc(opp) + ' is picking'}</h2>${done ? '' : `<span class="mut" style="font-size:13px">Draft closes ${lockTime(sm.eps[0].ep || sm.eps[0])}</span>`}</div>
   <p class="mut" style="margin:6px 0 10px">${done ? '' : mine ? 'Available cast, sorted by season average sketches per show.' : 'This page updates on its own when they pick.'}</p>
   <div class="avail">${done ? `<p>Both rosters are full. Head to <a href="#m/${m.id}/lineup">your lineup</a>.</p>` : pool.map(c => `<div class="ar"><div class="grow"><b>${esc(c)}</b>${newTag(c)}<div class="mut" style="font-size:13px">${castSub(c)} · ${f1(season.stats[c].total)} sketches per show</div></div><button class="btn" data-dp="${esc(c)}" ${mine && !sm.expired ? '' : 'disabled'}>Draft</button></div>`).join('')}</div></section></div>`;
@@ -386,7 +407,6 @@ let pollTimer = null;
 function render() {
   const app = $('app');
   $('who').innerHTML = S.user ? `<span>${av(S.user.username)}</span><span class="hide-s">${esc(S.user.username)}</span><button class="btn ghost" data-act="signout">Sign out</button>` : '';
-  document.querySelectorAll('#tabs a').forEach(a => S.user && route().view === 'home' ? a.setAttribute('aria-current', 'page') : a.removeAttribute('aria-current'));
   clearInterval(pollTimer);
   if (!S.user) { app.innerHTML = authView(); return; }
   const r = route();
@@ -404,9 +424,10 @@ function render() {
   if (m.status === 'invited' || m.status === 'drafting' || (tab === 'cast' && S.md.trades.some(t => t.status === 'pending'))) {
     pollTimer = setInterval(async () => {
       if (S.busy || document.hidden) return;
-      const before = JSON.stringify([S.md.picks.length, S.md.matchup.status, S.md.trades.map(t => t.status)]);
+      const key = () => JSON.stringify([S.md.picks.length, S.md.matchup.status, S.md.matchup.draft_starts_at, draftOpen(S.md.matchup), S.md.trades.map(t => t.status)]);
+      const before = key();
       try { await refreshMatchup(S.mid); } catch { return; }
-      if (JSON.stringify([S.md.picks.length, S.md.matchup.status, S.md.trades.map(t => t.status)]) !== before) { await refreshList(); render(); }
+      if (key() !== before) { await refreshList(); render(); }
     }, 4000);
   }
 }
@@ -427,12 +448,17 @@ document.addEventListener('click', async e => {
   if (d.act === 'authmode') { S.authMode = S.authMode === 'signin' ? 'signup' : 'signin'; S.authErr = ''; S.authNote = ''; render(); return; }
   if (d.act === 'signout') { await store.signOut(); S.user = null; S.list = null; S.md = null; S.mid = null; location.hash = ''; render(); return; }
   if (d.mtype) { S.mtype = d.mtype; render(); return; }
-  if (d.inv) { await run(() => store.respondInvite(d.inv, !!d.yes), d.yes ? 'Invite accepted. Time to draft!' : 'Invite declined'); return; }
+  if (d.inv) { await run(() => store.respondInvite(d.inv, !!d.yes), d.yes ? 'Invite accepted. The draft starts when the inviter opens it.' : 'Invite declined'); return; }
   if (d.cancel) { await run(() => store.cancelInvite(d.cancel), 'Invite canceled'); return; }
   if (d.act === 'simulate') { await run(async () => { const ep = await store.simulateNextShow(); await refreshSeason(); S.lu = null; S.luEp = null; S.scoreEp = null; return ep; }, 'Show simulated. Check your Scores tab.'); return; }
   if (d.act === 'resetdemo') { if (!confirm('Delete every demo account and matchup in this browser?')) return; await store.resetDemo(); await refreshSeason(); S.user = null; S.md = null; S.mid = null; location.hash = ''; render(); return; }
   if (!S.md) return;
   const m = S.md.matchup;
+  if (d.act === 'draftnow') { await run(() => store.scheduleDraft(m.id, null), 'The draft is open'); return; }
+  if (d.act === 'draftat') {
+    const v = $('draft-at').value; if (!v) { toast('Pick a date and time'); return; }
+    await run(() => store.scheduleDraft(m.id, new Date(v).toISOString()), `Draft scheduled for ${localTime(new Date(v).toISOString())}`); return;
+  }
   if (d.dp) { await run(() => store.makePick(m.id, d.dp), `You drafted ${d.dp}`); return; }
   if (d.luep) { S.luEp = d.luep; S.lu = null; S.sel = null; S.exp = null; render(); return; }
   if (d.slot || d.bench) {

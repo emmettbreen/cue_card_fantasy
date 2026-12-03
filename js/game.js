@@ -24,6 +24,9 @@ export function pickerFor(pickNo, firstId, secondId) {
   return firstUp ? firstId : secondId;
 }
 
+// The draft opens once the inviter starts it, or at the time they scheduled.
+export const draftOpen = (m, now = new Date()) => !!m.draft_starts_at && new Date(m.draft_starts_at) <= now;
+
 /* ---------- Season ---------- */
 // episodes: [{episode_id, episode_number, air_date, starts_at, host}]
 // sketches: [{episode_id, cast_name, sketch_name, sketch_number, sketch_type}]

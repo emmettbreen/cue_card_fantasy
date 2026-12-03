@@ -193,7 +193,7 @@ footer{max-width:1180px;margin:auto;padding:0 max(16px,3vw) 100px;color:var(--mu
 .lnk{display:inline-flex;align-items:center;text-decoration:none}
 
 /* ---------- Additions for the live site ---------- */
-.who{display:flex;align-items:center;gap:10px;color:#d9d1e3;font-size:14px;font-weight:600}
+.who{margin-left:auto;display:flex;align-items:center;gap:10px;color:#d9d1e3;font-size:14px;font-weight:600}
 .who .btn.ghost{color:#fff;border-color:#4b3f56;padding:6px 12px;min-height:36px}
 input[type=text],input[type=email],input[type=password]{font:inherit;font-size:16px;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);min-height:44px;width:100%}
 .auth{max-width:440px;margin:24px auto}
