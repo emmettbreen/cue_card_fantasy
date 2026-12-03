@@ -93,7 +93,8 @@ async function submitAuth() {
     } else await store.signIn({ email, password });
     S.user = await store.currentUser();
     await refreshList();
-  } catch (e) { S.authErr = e.message; }
+    S.loadErr = '';
+  } catch (e) { if (S.user) S.loadErr = e.message; else S.authErr = e.message; }
   render();
 }
 
@@ -389,7 +390,10 @@ function render() {
   clearInterval(pollTimer);
   if (!S.user) { app.innerHTML = authView(); return; }
   const r = route();
-  if (r.view === 'home') { app.innerHTML = home(); return; }
+  if (r.view === 'home') {
+    app.innerHTML = S.list ? home() : `<div class="auth"><h1>${S.loadErr ? 'Setup needs a fix' : 'Loading…'}</h1>${S.loadErr ? `<section class="panel"><p class="err" role="alert">${esc(S.loadErr)}</p><p class="mut">After you fix it, reload this page.</p></section>` : ''}</div>`;
+    return;
+  }
   if (!S.md || S.mid !== r.id) { app.innerHTML = '<p class="loading">Loading…</p>'; return; }
   const { html, tab } = matchupView(r.tab);
   app.innerHTML = html;
@@ -412,7 +416,7 @@ async function onRoute() {
   const r = route();
   if (!S.user) return render();
   if (r.view === 'matchup' && S.mid !== r.id) { S.md = null; S.lu = null; S.luEp = null; S.scoreEp = null; render(); try { await refreshMatchup(r.id); } catch (e) { toast(e.message); location.hash = '#home'; return; } }
-  if (r.view === 'home') await refreshList().catch(e => toast(e.message));
+  if (r.view === 'home') await refreshList().then(() => { S.loadErr = ''; }).catch(e => { S.loadErr = e.message; });
   render(); scrollTo(0, 0);
 }
 

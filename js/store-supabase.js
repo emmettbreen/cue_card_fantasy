@@ -12,6 +12,7 @@ function explain(message) {
     return new SetupError(`Couldn't reach your Supabase project at ${projectUrl}. Check SUPABASE_URL in js/config.js (it should look like https://abcd1234.supabase.co), and that the project isn't paused in the Supabase dashboard.`);
   }
   if (/Invalid API key|No API key|apikey/i.test(m)) return new SetupError('Supabase rejected the key. Check that SUPABASE_ANON_KEY in js/config.js is the anon public (or publishable) key for this same project.');
+  if (/permission denied for (table|function|schema)/i.test(m)) return new SetupError('Supabase is blocking the site from reading the game tables. In the SQL Editor, run the latest supabase/schema.sql again (it adds the needed access grants).');
   if (/does not exist|Could not find the (table|function)|schema cache/i.test(m)) return new SetupError('The game tables are missing in Supabase. In the SQL Editor, run supabase/schema.sql and then supabase/seed.sql.');
   return new Error(m);
 }
